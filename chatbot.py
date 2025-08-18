@@ -4,8 +4,10 @@ import json
 import os
 import requests
 from pypdf import PdfReader
-import gradio as gr
-
+from fastapi import FastAPI, HTTPException, Depends, Request
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+from typing import List, Dict, Any, Optional
 
 load_dotenv(override=True)
 
@@ -13,6 +15,17 @@ api_key = os.getenv('OPENAI_API_KEY')
 base_url = os.getenv('OPENAI_BASE_URL')
 
 openai = OpenAI(api_key=api_key, base_url=base_url)
+
+app = FastAPI(title="Dai Phan's Chatbot API", description="API for personal chatbot integration with Next.js portfolio")
+
+# Add CORS middleware
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # Update with your Next.js app's domain in production
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 def push(text):
     requests.post(
@@ -35,7 +48,7 @@ def record_unknown_question(question):
 
 record_user_details_json = {
     "name": "record_user_details",
-    "description": "Use this tool to record that a user is interested in being in touch and provided an email address",
+    "description": "Use this tool to record that a user is uv syninterested in being in touch and provided an email address",
     "parameters": {
         "type": "object",
         "properties": {
@@ -130,9 +143,39 @@ If the user is engaging in discussion, try to steer them towards getting in touc
             else:
                 done = True
         return response.choices[0].message.content
-    
+
+# Initialize the Me class
+me = Me()
+
+# Pydantic models
+class Message(BaseModel):
+    role: str
+    content: str
+
+class ChatRequest(BaseModel):
+    message: str
+    history: List[Message] = []
+
+class ChatResponse(BaseModel):
+    response: str
+
+@app.post("/api/chat", response_model=ChatResponse)
+async def chat_endpoint(request: ChatRequest):
+    try:
+        # Convert Pydantic Message objects to dictionaries
+        history_dicts = [{"role": msg.role, "content": msg.content} for msg in request.history]
+        
+        # Call the chat method
+        response = me.chat(request.message, history_dicts)
+        
+        return {"response": response}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/health")
+async def health_check():
+    return {"status": "ok"}
 
 if __name__ == "__main__":
-    me = Me()
-    gr.ChatInterface(me.chat, type="messages").launch()
-    
+    import uvicorn
+    uvicorn.run("chatbot:app", host="0.0.0.0", port=8000, reload=True)
